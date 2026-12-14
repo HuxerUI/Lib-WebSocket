@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Lib-WebSocket Preview
+Exec=example_lib_web_socket
+Icon=example_lib_web_socket
+Categories=Utility;
+Terminal=false
