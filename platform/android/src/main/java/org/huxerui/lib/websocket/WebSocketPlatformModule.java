@@ -94,7 +94,7 @@ public final class WebSocketPlatformModule implements HuxerUIPlatformModule.Fact
         public void dispose() {}
     }
 
-    private static void verifyServerChain(PlatformPayload arguments) throws GeneralSecurityException {
+    static void verifyServerChain(PlatformPayload arguments) throws GeneralSecurityException {
         List<PlatformPayload> encoded = arguments.requireField("chain").elements();
         if (encoded.isEmpty()) {
             throw new GeneralSecurityException("Empty server certificate chain.");
@@ -119,7 +119,7 @@ public final class WebSocketPlatformModule implements HuxerUIPlatformModule.Fact
         throw new GeneralSecurityException("Android does not provide a default X.509 trust manager.");
     }
 
-    private static PlatformPayload resolveSystemProxy(PlatformPayload arguments) {
+    static PlatformPayload resolveSystemProxy(PlatformPayload arguments) {
         String url = arguments.requireField("url").requireString();
         ProxySelector selector = ProxySelector.getDefault();
         if (selector == null) {

@@ -188,13 +188,12 @@ private:
   WebSocketResult<void> ValidateOutgoingMessage(const Message& message) const;
   void MaybeResumeReceiveLocked(bool& should_resume);
   void DrainBackpressureWaitersLocked(std::vector<CallbackCompletion<WebSocketResult<void>>>& ready_waiters);
-  void FailAllPendingLocked(const WebSocketError& error,
-                            std::optional<CloseInfo> close_info,
-                            std::optional<CallbackCompletion<WebSocketResult<ReceiveEvent>>>& recv_waiter,
-                            std::vector<CallbackCompletion<WebSocketResult<void>>>& send_waiters,
-                            std::vector<CallbackCompletion<WebSocketResult<void>>>& bp_waiters,
-                            std::vector<CallbackCompletion<WebSocketResult<std::chrono::milliseconds>>>& ping_waiters,
-                            std::vector<CallbackCompletion<WebSocketResult<CloseInfo>>>& close_waiters);
+  void FailAllPendingLocked(
+      std::optional<CallbackCompletion<WebSocketResult<ReceiveEvent>>>& recv_waiter,
+      std::vector<CallbackCompletion<WebSocketResult<void>>>& send_waiters,
+      std::vector<CallbackCompletion<WebSocketResult<void>>>& bp_waiters,
+      std::vector<CallbackCompletion<WebSocketResult<std::chrono::milliseconds>>>& ping_waiters,
+      std::vector<CallbackCompletion<WebSocketResult<CloseInfo>>>& close_waiters);
 
   const Limits limits_;
   HandshakeInfo handshake_;

@@ -504,10 +504,6 @@ Bytes EncodeClientClose(std::uint16_t code, std::string_view reason) {
   return EncodeClientFrame(Opcode::Close, payload);
 }
 
-// -----------------------------------------------------------------------------
-// FrameDecoder
-// -----------------------------------------------------------------------------
-
 FrameDecoder::FrameDecoder(std::size_t max_message_bytes) : max_message_bytes_(max_message_bytes) {}
 
 WebSocketResult<void> FrameDecoder::Feed(std::span<const std::byte> data, std::vector<DecodedEvent>& out) {

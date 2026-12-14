@@ -6,17 +6,9 @@
 
 namespace huxerui::websocket {
 
-// -----------------------------------------------------------------------------
-// Capabilities
-// -----------------------------------------------------------------------------
-
 Capabilities GetCapabilities() noexcept {
   return detail::QueryPlatformCapabilities();
 }
-
-// -----------------------------------------------------------------------------
-// Message
-// -----------------------------------------------------------------------------
 
 Message Message::Text(std::string utf8) {
   return Message(std::move(utf8));
@@ -76,10 +68,6 @@ Bytes Message::TakeBinary() && {
   }
   throw std::logic_error("HuxerUI WebSocket Message does not hold binary data");
 }
-
-// -----------------------------------------------------------------------------
-// detail::ConnectionState
-// -----------------------------------------------------------------------------
 
 namespace detail {
 
@@ -167,8 +155,6 @@ void ConnectionState::DrainBackpressureWaitersLocked(
 }
 
 void ConnectionState::FailAllPendingLocked(
-    const WebSocketError& error,
-    std::optional<CloseInfo> close_info,
     std::optional<CallbackCompletion<WebSocketResult<ReceiveEvent>>>& recv_waiter,
     std::vector<CallbackCompletion<WebSocketResult<void>>>& send_waiters,
     std::vector<CallbackCompletion<WebSocketResult<void>>>& bp_waiters,
@@ -197,8 +183,6 @@ void ConnectionState::FailAllPendingLocked(
   }
 
   close_waiters.swap(close_waiters_);
-  (void)error;
-  (void)close_info;
 }
 
 Task<WebSocketResult<ReceiveEvent>> ConnectionState::ReceiveAsync() {
@@ -539,7 +523,7 @@ void ConnectionState::Abort() noexcept {
     if (!terminal_close_ && !terminal_error_) {
       terminal_error_ = aborted_err;
     }
-    FailAllPendingLocked(aborted_err, std::nullopt, recv_waiter, send_waiters, bp_waiters, ping_waiters, close_waiters);
+    FailAllPendingLocked(recv_waiter, send_waiters, bp_waiters, ping_waiters, close_waiters);
   }
 
   if (transport) {
@@ -605,7 +589,7 @@ void ConnectionState::OnClose(CloseInfo info) {
     }
     state_ = State::Closed;
     terminal_close_ = info;
-    FailAllPendingLocked(closed_err, info, recv_waiter, send_waiters, bp_waiters, ping_waiters, close_waiters);
+    FailAllPendingLocked(recv_waiter, send_waiters, bp_waiters, ping_waiters, close_waiters);
   }
 
   if (recv_waiter) {
@@ -638,7 +622,7 @@ void ConnectionState::OnError(WebSocketError error) {
     }
     state_ = State::Closed;
     terminal_error_ = error;
-    FailAllPendingLocked(error, std::nullopt, recv_waiter, send_waiters, bp_waiters, ping_waiters, close_waiters);
+    FailAllPendingLocked(recv_waiter, send_waiters, bp_waiters, ping_waiters, close_waiters);
   }
 
   if (recv_waiter) {
@@ -703,10 +687,6 @@ void ConnectionState::OnPong(Bytes payload) {
     matched->Complete(WebSocketResult<std::chrono::milliseconds>::Success(rtt));
   }
 }
-
-// -----------------------------------------------------------------------------
-// detail::ClientState
-// -----------------------------------------------------------------------------
 
 ClientState::~ClientState() {
   ShutdownAll();
@@ -778,10 +758,6 @@ std::shared_ptr<WebSocketClient> GetOrCreateDefaultClient() {
 }
 
 } // namespace detail
-
-// -----------------------------------------------------------------------------
-// WebSocket public handle
-// -----------------------------------------------------------------------------
 
 WebSocket::WebSocket(std::shared_ptr<detail::ConnectionState> state) noexcept : state_(std::move(state)) {}
 
@@ -871,10 +847,6 @@ void WebSocket::Abort() noexcept {
     state_->Abort();
   }
 }
-
-// -----------------------------------------------------------------------------
-// WebSocketClient & Free functions & Install
-// -----------------------------------------------------------------------------
 
 WebSocketClient::WebSocketClient(std::shared_ptr<detail::ClientState> state) noexcept : state_(std::move(state)) {}
 

@@ -24,7 +24,11 @@ public:
           const auto request = channel.Invoke(
               method, std::move(payload),
               [completion](PlatformResult<PlatformPayload> result) { completion.Complete(std::move(result)); });
-          return [channel, request] { (void)channel.Cancel(request); };
+          return [channel, request] {
+            if (!channel.Cancel(request)) {
+              return;
+            }
+          };
         });
   }
 

@@ -310,7 +310,7 @@ private:
         close_sent_.store(true, std::memory_order_release);
         void* reason_ptr = item.close_reason.empty() ? nullptr : item.close_reason.data();
         const DWORD reason_len = static_cast<DWORD>(item.close_reason.size());
-        (void)WinHttpWebSocketShutdown(ws, item.close_code, reason_ptr, reason_len);
+        WinHttpWebSocketShutdown(ws, item.close_code, reason_ptr, reason_len);
         continue;
       }
 
@@ -422,8 +422,8 @@ private:
           }
         }
         if (!close_sent_.exchange(true, std::memory_order_acq_rel)) {
-          (void)WinHttpWebSocketClose(ws, close_code == CloseCode::NoStatusReceived ? CloseCode::Normal : close_code,
-                                      nullptr, 0);
+          WinHttpWebSocketClose(ws, close_code == CloseCode::NoStatusReceived ? CloseCode::Normal : close_code,
+                                nullptr, 0);
         }
         observer_->OnClose(CloseInfo{.code = close_code, .reason = std::move(reason), .was_clean = true});
         Abort();
@@ -444,7 +444,7 @@ private:
 
       if (bytes_read > limits_.max_message_bytes ||
           assembled.size() > limits_.max_message_bytes - bytes_read) {
-        (void)WinHttpWebSocketClose(ws, CloseCode::MessageTooBig, nullptr, 0);
+        WinHttpWebSocketClose(ws, CloseCode::MessageTooBig, nullptr, 0);
         observer_->OnError(WebSocketError{
             .code = WebSocketErrorCode::MessageTooLarge,
             .close_code = CloseCode::MessageTooBig,
@@ -468,7 +468,7 @@ private:
         std::string text(reinterpret_cast<const char*>(assembled.data()), assembled.size());
         assembled.clear();
         if (!IsValidUtf8(text)) {
-          (void)WinHttpWebSocketClose(ws, CloseCode::InvalidPayload, nullptr, 0);
+          WinHttpWebSocketClose(ws, CloseCode::InvalidPayload, nullptr, 0);
           observer_->OnError(WebSocketError{
               .code = WebSocketErrorCode::ProtocolError,
               .close_code = CloseCode::InvalidPayload,

@@ -1,6 +1,10 @@
 #include "rfc6455.h"
 #include "websocket_internal.h"
 
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -51,6 +55,58 @@ Bytes MakeServerFrame(Opcode opcode, std::span<const std::byte> payload, bool fi
   return out;
 }
 
+void TestPlatformCapabilities() {
+  const Capabilities caps = GetCapabilities();
+#if defined(_WIN32)
+  CHECK(caps.client == CapabilityStatus::Available);
+  CHECK(caps.custom_headers == CapabilityStatus::Available);
+  CHECK(caps.custom_proxy == CapabilityStatus::Available);
+  CHECK(caps.protocol_ping == CapabilityStatus::Unsupported);
+  CHECK(caps.protocol_heartbeat == CapabilityStatus::Available);
+  CHECK(caps.response_headers == CapabilityStatus::Available);
+  CHECK(caps.http_failure_status == CapabilityStatus::Available);
+#elif defined(__EMSCRIPTEN__)
+  CHECK(caps.custom_headers == CapabilityStatus::Unsupported);
+  CHECK(caps.custom_proxy == CapabilityStatus::Unsupported);
+  CHECK(caps.protocol_ping == CapabilityStatus::Unsupported);
+  CHECK(caps.protocol_heartbeat == CapabilityStatus::Unsupported);
+  CHECK(caps.response_headers == CapabilityStatus::Unsupported);
+  CHECK(caps.http_failure_status == CapabilityStatus::Unsupported);
+#elif defined(__APPLE__) && TARGET_OS_IPHONE
+  CHECK(caps.client == CapabilityStatus::Available);
+  CHECK(caps.custom_headers == CapabilityStatus::Available);
+  CHECK(caps.custom_proxy == CapabilityStatus::Available);
+  CHECK(caps.protocol_ping == CapabilityStatus::Available);
+  CHECK(caps.protocol_heartbeat == CapabilityStatus::Available);
+  CHECK(caps.response_headers == CapabilityStatus::Available);
+  CHECK(caps.http_failure_status == CapabilityStatus::Available);
+#elif defined(__APPLE__)
+  CHECK(caps.client == CapabilityStatus::Available);
+  CHECK(caps.custom_headers == CapabilityStatus::Available);
+  CHECK(caps.custom_proxy == CapabilityStatus::Available);
+  CHECK(caps.protocol_ping == CapabilityStatus::Available);
+  CHECK(caps.protocol_heartbeat == CapabilityStatus::Available);
+  CHECK(caps.response_headers == CapabilityStatus::Available);
+  CHECK(caps.http_failure_status == CapabilityStatus::Available);
+#elif defined(__ANDROID__)
+  CHECK(caps.client == CapabilityStatus::Available);
+  CHECK(caps.custom_headers == CapabilityStatus::Available);
+  CHECK(caps.custom_proxy == CapabilityStatus::Available);
+  CHECK(caps.protocol_ping == CapabilityStatus::Available);
+  CHECK(caps.protocol_heartbeat == CapabilityStatus::Available);
+  CHECK(caps.response_headers == CapabilityStatus::Available);
+  CHECK(caps.http_failure_status == CapabilityStatus::Available);
+#elif defined(__linux__)
+  CHECK(caps.client == CapabilityStatus::Available);
+  CHECK(caps.custom_headers == CapabilityStatus::Available);
+  CHECK(caps.custom_proxy == CapabilityStatus::Available);
+  CHECK(caps.protocol_ping == CapabilityStatus::Available);
+  CHECK(caps.protocol_heartbeat == CapabilityStatus::Available);
+  CHECK(caps.response_headers == CapabilityStatus::Available);
+  CHECK(caps.http_failure_status == CapabilityStatus::Available);
+#endif
+}
+
 void TestUrlParsing() {
   {
     auto r = ParseWebSocketUrl("ws://example.com/chat?room=1");
@@ -88,11 +144,11 @@ void TestUrlParsing() {
 void TestValidation() {
   CHECK(IsValidUtf8(""));
   CHECK(IsValidUtf8("hello world"));
-  CHECK(IsValidUtf8("\xE4\xBD\xA0\xE5\xA5\xBD\xF0\x9F\x9A\x80")); // 你好🚀
-  CHECK(!IsValidUtf8(std::string_view("\xC0\xAF", 2)));          // overlong
-  CHECK(!IsValidUtf8(std::string_view("\xED\xA0\x80", 3)));      // UTF-16 surrogate
-  CHECK(!IsValidUtf8(std::string_view("\xF4\x90\x80\x80", 4)));  // > U+10FFFF
-  CHECK(!IsValidUtf8(std::string_view("\xE4\xBD", 2)));          // truncated
+  CHECK(IsValidUtf8("\xE4\xBD\xA0\xE5\xA5\xBD\xF0\x9F\x9A\x80"));
+  CHECK(!IsValidUtf8(std::string_view("\xC0\xAF", 2)));
+  CHECK(!IsValidUtf8(std::string_view("\xED\xA0\x80", 3)));
+  CHECK(!IsValidUtf8(std::string_view("\xF4\x90\x80\x80", 4)));
+  CHECK(!IsValidUtf8(std::string_view("\xE4\xBD", 2)));
 
   ConnectOptions bad_header;
   bad_header.url = "wss://example.com/ws";
@@ -111,7 +167,6 @@ void TestValidation() {
 }
 
 void TestRfc6455HandshakeAndAcceptVector() {
-  // Official RFC 6455 Section 1.3 test vector.
   const std::string accept = ComputeAcceptKey("dGhlIHNhbXBsZSBub25jZQ==");
   CHECK(accept == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");
 
@@ -139,7 +194,7 @@ void TestRfc6455HandshakeAndAcceptVector() {
   CHECK(!parsed.error.has_value());
   CHECK(parsed.handshake.has_value());
   CHECK(parsed.handshake->subprotocol == "superchat");
-  CHECK(resp.size() - parsed.bytes_consumed == 5); // "EXTRA" preserved
+  CHECK(resp.size() - parsed.bytes_consumed == 5);
 
   const std::string unauthorized = "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n";
   auto denied = ParseHandshakeResponse(std::as_bytes(std::span(unauthorized.data(), unauthorized.size())), accept,
@@ -151,7 +206,6 @@ void TestRfc6455HandshakeAndAcceptVector() {
 }
 
 void TestClientEncodingAndDecoder() {
-  // Verify client frames are masked and mask reverses cleanly.
   const std::array<std::byte, 4> mask{std::byte{0x37}, std::byte{0xFA}, std::byte{0x21}, std::byte{0x3D}};
   const std::string text = "Hello";
   Bytes encoded = EncodeClientFrame(Opcode::Text, std::as_bytes(std::span(text.data(), text.size())), true, mask);
@@ -159,7 +213,6 @@ void TestClientEncodingAndDecoder() {
   CHECK(std::to_integer<std::uint8_t>(encoded[0]) == 0x81U);
   CHECK(std::to_integer<std::uint8_t>(encoded[1]) == (0x80U | 5U));
 
-  // Verify fragmented message with interleaved Ping control frame.
   FrameDecoder decoder(1024);
   std::vector<DecodedEvent> events;
   const std::string part1 = "Hel";
@@ -173,7 +226,6 @@ void TestClientEncodingAndDecoder() {
   stream.insert(stream.end(), fp.begin(), fp.end());
   stream.insert(stream.end(), f2.begin(), f2.end());
 
-  // Feed byte-by-byte to stress incremental state machine.
   for (std::size_t i = 0; i < stream.size(); ++i) {
     auto res = decoder.Feed(std::span<const std::byte>(&stream[i], 1), events);
     CHECK(res.Succeeded());
@@ -183,7 +235,6 @@ void TestClientEncodingAndDecoder() {
   CHECK(std::holds_alternative<Message>(events[1]));
   CHECK(std::get<Message>(events[1]).TextView() == "Hello!");
 
-  // Verify MessageTooLarge triggers immediately.
   FrameDecoder small_decoder(4);
   std::vector<DecodedEvent> small_events;
   const std::string big = "12345";
@@ -192,7 +243,6 @@ void TestClientEncodingAndDecoder() {
   CHECK(!big_res.Succeeded());
   CHECK(big_res.Error().code == WebSocketErrorCode::MessageTooLarge);
 
-  // Verify server masked frame is rejected.
   FrameDecoder mask_decoder(1024);
   std::vector<DecodedEvent> mask_events;
   auto fmasked = MakeServerFrame(Opcode::Binary, std::as_bytes(std::span(part1.data(), part1.size())), true, true);
@@ -220,7 +270,13 @@ void TestProxyConnectParsing() {
 
 } // namespace
 
-int main() {
+#if defined(__EMSCRIPTEN__)
+#include <emscripten/bind.h>
+#endif
+
+int RunAllUnitTests() {
+  g_failures = 0;
+  TestPlatformCapabilities();
   TestUrlParsing();
   TestValidation();
   TestRfc6455HandshakeAndAcceptVector();
@@ -233,3 +289,13 @@ int main() {
   std::cout << "All Lib-WebSocket unit tests passed.\n";
   return 0;
 }
+
+#if defined(__EMSCRIPTEN__)
+EMSCRIPTEN_BINDINGS(huxerui_websocket_unit_tests) {
+  emscripten::function("runUnitTests", &RunAllUnitTests);
+}
+#else
+int main() {
+  return RunAllUnitTests();
+}
+#endif

@@ -56,7 +56,7 @@ bool SetNonBlocking(int fd) noexcept {
 void SetCloseOnExec(int fd) noexcept {
   const int flags = fcntl(fd, F_GETFD, 0);
   if (flags >= 0) {
-    (void)fcntl(fd, F_SETFD, flags | FD_CLOEXEC);
+    fcntl(fd, F_SETFD, flags | FD_CLOEXEC);
   }
 }
 
@@ -268,7 +268,7 @@ WebSocketResult<int> ConnectTcpNonBlocking(const std::string& host, std::uint16_
       continue;
     }
     int one = 1;
-    (void)setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
 
     const int rc = connect(fd, cur->ai_addr, cur->ai_addrlen);
     if (rc == 0) {
@@ -507,7 +507,9 @@ private:
     const int wfd = wakeup_pipe_[1];
     if (wfd >= 0) {
       const char b = 1;
-      (void)write(wfd, &b, 1);
+      if (write(wfd, &b, 1) < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
+        return;
+      }
     }
   }
 

@@ -1,0 +1,25 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Lib-WebSocket Web Tests</title>
+<pre id="output">Running Lib-WebSocket Web tests…</pre>
+<script type="module">
+  import createHuxerUIApp from './websocket_web_tests.js';
+
+  const params = new URLSearchParams(window.location.search);
+  const wsUrl = params.get('ws') || 'ws://127.0.0.1:8765';
+  const out = document.getElementById('output');
+
+  const mod = await createHuxerUIApp({
+    print: text => { out.textContent += '\n' + text; },
+    printErr: text => { out.textContent += '\n[ERR] ' + text; },
+  });
+  mod.startWebSocketTests(wsUrl);
+  const timer = setInterval(() => {
+    const status = mod.webSocketTestStatus();
+    if (status !== 0) {
+      clearInterval(timer);
+      mod.shutdownWebSocketTests();
+      out.textContent += status > 0 ? '\nRESULT: PASS' : '\nRESULT: FAIL';
+    }
+  }, 20);
+</script>

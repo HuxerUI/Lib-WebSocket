@@ -12,7 +12,7 @@
 1. **`WebSocket` (Single Connection)**:
    - Move-only, deterministic RFC 6455 connection (`Connecting -> Open -> Closing -> Closed`).
    - Full-duplex: 1 pending `ReceiveAsync()` can run concurrently with FIFO `SendAsync()` / `TrySend()`.
-   - Bounded receive queue (`Limits::receive_queue_bytes`, `Limits::receive_queue_messages`): native backends pause reading when full to apply TCP flow-control backpressure; Web closes with `1008` / `BackpressureExceeded` to prevent unbounded memory growth.
+   - Bounded receive queue (`Limits::receive_queue_bytes`, `Limits::receive_queue_messages`): native backends pause reading when full to apply TCP flow-control backpressure; Web closes with `1000` (per WHATWG `WebSocket.close()` code restrictions) and surfaces `BackpressureExceeded` to prevent unbounded memory growth.
    - Bounded send queue (`Limits::send_queue_bytes`): `SendAsync()` suspends until outbound bytes drain below low water; `TrySend()` fails fast with `BackpressureExceeded`.
 2. **`ReconnectingWebSocket` (Managed Session)**:
    - Built on `WebSocket` and driven by pull-based `NextEventAsync()`.

@@ -223,8 +223,7 @@ private:
       // emscripten_websocket_delete detaches all callbacks before dropping callback_self_.
       emscripten_websocket_delete(sock);
     }
-    auto release = std::exchange(callback_self_, nullptr);
-    (void)release;
+    callback_self_.reset();
   }
 
   void FailConnect(WebSocketError err) {
@@ -332,7 +331,7 @@ private:
       self->closed_ = true;
       self->drain_timer_.Cancel();
       if (self->socket_ > 0) {
-        emscripten_websocket_close(self->socket_, CloseCode::MessageTooBig, "Message too large");
+        emscripten_websocket_close(self->socket_, CloseCode::Normal, "Message too large");
       }
       self->FailPendingDrains(WebSocketError{
           .code = WebSocketErrorCode::MessageTooLarge,
@@ -353,7 +352,7 @@ private:
       self->closed_ = true;
       self->drain_timer_.Cancel();
       if (self->socket_ > 0) {
-        emscripten_websocket_close(self->socket_, CloseCode::PolicyViolation, "Receive buffer limit exceeded");
+        emscripten_websocket_close(self->socket_, CloseCode::Normal, "Receive buffer limit exceeded");
       }
       const WebSocketError err{
           .code = WebSocketErrorCode::BackpressureExceeded,

@@ -94,9 +94,9 @@ void SendUnmaskedFrame(SocketFd fd, std::uint8_t opcode, const void* payload, st
       hdr.push_back(static_cast<std::uint8_t>((l64 >> static_cast<unsigned int>(s)) & 0xFFULL));
     }
   }
-  (void)SendAll(fd, hdr.data(), hdr.size());
+  if (!SendAll(fd, hdr.data(), hdr.size())) return;
   if (len > 0) {
-    (void)SendAll(fd, payload, len);
+    SendAll(fd, payload, len);
   }
 }
 
@@ -161,7 +161,6 @@ public:
     Stop();
   }
 
-  std::uint16_t Port() const noexcept { return port_; }
   std::string Url(const std::string& path) const {
     return "ws://127.0.0.1:" + std::to_string(port_) + path;
   }
@@ -227,20 +226,18 @@ private:
       pos = next + 2;
     }
 
-    // Route: /reject-401 -> always deny with HTTP 401
     if (path == "/reject-401") {
       const std::string resp = "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-      (void)SendAll(fd, resp.data(), resp.size());
+      SendAll(fd, resp.data(), resp.size());
       CloseSock(fd);
       return;
     }
 
-    // Route: /auth-refresh -> requires Authorization: Bearer fresh-token
     if (path == "/auth-refresh") {
       auto it = headers.find("authorization");
       if (it == headers.end() || it->second != "Bearer fresh-token") {
         const std::string resp = "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-        (void)SendAll(fd, resp.data(), resp.size());
+        SendAll(fd, resp.data(), resp.size());
         CloseSock(fd);
         return;
       }
@@ -257,7 +254,6 @@ private:
         "X-Server-Tag: huxerui-loopback\r\n";
 
     if (auto it = headers.find("sec-websocket-protocol"); it != headers.end()) {
-      // Pick the second protocol if chat.v2 is offered, else first.
       if (it->second.find("chat.v2") != std::string::npos) {
         resp += "Sec-WebSocket-Protocol: chat.v2\r\n";
       }
@@ -268,7 +264,6 @@ private:
       return;
     }
 
-    // Route: /oversize -> immediately send 2048-byte binary message
     if (path == "/oversize") {
       std::vector<std::uint8_t> big(2048, 0xAB);
       SendUnmaskedFrame(fd, 0x2, big.data(), big.size(), true);
@@ -277,29 +272,48 @@ private:
       return;
     }
 
-    // Route: /fragmented -> send a 3-fragment UTF-8 text message
     if (path == "/fragmented") {
       const char* p1 = "Hello, ";
-      const char* p2 = "\xE4\xBD\xA0\xE5\xA5\xBD "; // 你好
+      const char* p2 = "\xE4\xBD\xA0\xE5\xA5\xBD ";
       const char* p3 = "HuxerUI!";
       SendUnmaskedFrame(fd, 0x1, p1, std::strlen(p1), false);
       SendUnmaskedFrame(fd, 0x0, p2, std::strlen(p2), false);
       SendUnmaskedFrame(fd, 0x0, p3, std::strlen(p3), true);
-      const std::uint8_t close_payload[2] = {0x03, 0xE8}; // 1000
+      const std::uint8_t close_payload[2] = {0x03, 0xE8};
       SendUnmaskedFrame(fd, 0x8, close_payload, 2, true);
       std::this_thread::sleep_for(50ms);
       CloseSock(fd);
       return;
     }
 
-    // Route: /drop-once -> drop first connection abruptly, greet on second
+    if (path == "/burst") {
+      for (int i = 0; i < 12; ++i) {
+        const std::string m = "burst-" + std::to_string(i);
+        SendUnmaskedFrame(fd, 0x1, m.data(), m.size(), true);
+      }
+      const std::uint8_t close_payload[2] = {0x03, 0xE8};
+      SendUnmaskedFrame(fd, 0x8, close_payload, 2, true);
+      std::this_thread::sleep_for(100ms);
+      CloseSock(fd);
+      return;
+    }
+
+    if (path == "/silent") {
+      ReceivedClientFrame frame;
+      while (RecvClientFrame(fd, frame)) {
+        if (frame.opcode == 0x8) break;
+      }
+      CloseSock(fd);
+      return;
+    }
+
     if (path == "/drop-once") {
       const int hit = ++reconnect_hits;
       if (hit == 1) {
         const char* first_msg = "before-drop";
         SendUnmaskedFrame(fd, 0x1, first_msg, std::strlen(first_msg), true);
         std::this_thread::sleep_for(30ms);
-        CloseSock(fd); // Abrupt drop without Close frame!
+        CloseSock(fd);
         return;
       }
       const char* recovered = "after-reconnect";
@@ -309,7 +323,6 @@ private:
       return;
     }
 
-    // Route: /app-heartbeat -> responds to first PING with PONG, ignores second to force timeout
     if (path == "/app-heartbeat") {
       const int hit = ++reconnect_hits;
       if (hit == 2) {
@@ -332,7 +345,6 @@ private:
               const char* data = "after-first-pong";
               SendUnmaskedFrame(fd, 0x1, data, std::strlen(data), true);
             }
-            // On count == 2, stay silent to trigger ApplicationHeartbeat timeout!
           }
         }
       }
@@ -340,13 +352,11 @@ private:
       return;
     }
 
-    // Default /echo route (also checks X-Test-Header if sent)
     if (path == "/echo-header") {
       const std::string val = headers["x-test-header"];
       SendUnmaskedFrame(fd, 0x1, val.data(), val.size(), true);
     }
 
-    // Echo loop handling fragmented client frames, Ping, and Close.
     std::vector<std::uint8_t> assembled;
     std::uint8_t assembled_opcode = 0;
     ReceivedClientFrame frame;
@@ -474,14 +484,13 @@ void RunInTestRuntime(Coro&& coro) {
 int main() {
   LoopbackWebSocketServer server;
 
-  // 1. Echo text/binary, custom header, subprotocol, response header, graceful close.
   RunInTestRuntime([&]() -> Task<void> {
     auto client = UseService<WebSocketClient>();
-    auto opened = co_await client->ConnectAsync({
-        .url = server.Url("/echo-header"),
-        .headers = {{"X-Test-Header", "secret-42"}},
-        .subprotocols = {"chat.v1", "chat.v2"},
-    });
+    ConnectOptions opts;
+    opts.url = server.Url("/echo-header");
+    opts.headers = {{"X-Test-Header", "secret-42"}};
+    opts.subprotocols = {"chat.v1", "chat.v2"};
+    auto opened = co_await client->ConnectAsync(std::move(opts));
     CHECK(opened.Succeeded());
     if (!opened.Succeeded()) co_return;
 
@@ -495,19 +504,16 @@ int main() {
     }
     CHECK(saw_server_tag);
 
-    // First message is echoed custom header.
     auto first = co_await ws.ReceiveAsync();
     CHECK(first.Succeeded());
     CHECK(std::get<Message>(first.Value()).TextView() == "secret-42");
 
-    // Text echo with Unicode UTF-8.
     const std::string utf8 = "Hello \xE4\xBD\xA0\xE5\xA5\xBD \xF0\x9F\x9A\x80";
     CHECK((co_await ws.SendTextAsync(utf8)).Succeeded());
     auto rx_text = co_await ws.ReceiveAsync();
     CHECK(rx_text.Succeeded());
     CHECK(std::get<Message>(rx_text.Value()).TextView() == utf8);
 
-    // Large binary echo (128 KiB).
     Bytes big(128 * 1024);
     for (std::size_t i = 0; i < big.size(); ++i) {
       big[i] = static_cast<std::byte>(i & 0xFFU);
@@ -518,23 +524,34 @@ int main() {
     CHECK(std::get<Message>(rx_bin.Value()).IsBinary());
     CHECK(std::get<Message>(rx_bin.Value()).Size() == big.size());
 
-    // Graceful close handshake.
+    Bytes ping_payload{std::byte{0x01}, std::byte{0x02}};
+    auto ping = co_await ws.PingAsync(std::move(ping_payload), 2s);
+    if (GetCapabilities().protocol_ping == CapabilityStatus::Available) {
+      CHECK(ping.Succeeded());
+    } else {
+      CHECK(!ping.Succeeded());
+      CHECK(ping.Error().code == WebSocketErrorCode::Unsupported);
+    }
+
     auto closed = co_await ws.CloseAsync(CloseCode::Normal, "done");
     CHECK(closed.Succeeded());
     CHECK(closed->code == CloseCode::Normal);
     CHECK(closed->was_clean);
   });
 
-  // 2. Free function ConnectAsync + 401 HandshakeFailed + Fragmented message + MessageTooLarge.
   RunInTestRuntime([&]() -> Task<void> {
-    auto denied = co_await websocket::ConnectAsync({.url = server.Url("/reject-401")});
+    ConnectOptions reject_opts;
+    reject_opts.url = server.Url("/reject-401");
+    auto denied = co_await websocket::ConnectAsync(std::move(reject_opts));
     CHECK(!denied.Succeeded());
     if (!denied.Succeeded()) {
       CHECK(denied.Error().code == WebSocketErrorCode::HandshakeFailed);
       CHECK(denied.Error().http_status == 401);
     }
 
-    auto frag_open = co_await websocket::ConnectAsync({.url = server.Url("/fragmented")});
+    ConnectOptions frag_opts;
+    frag_opts.url = server.Url("/fragmented");
+    auto frag_open = co_await websocket::ConnectAsync(std::move(frag_opts));
     CHECK(frag_open.Succeeded());
     if (frag_open.Succeeded()) {
       WebSocket ws = std::move(frag_open).Value();
@@ -547,10 +564,10 @@ int main() {
       CHECK(std::get<CloseInfo>(ev2.Value()).code == CloseCode::Normal);
     }
 
-    auto over_open = co_await websocket::ConnectAsync({
-        .url = server.Url("/oversize"),
-        .limits = {.max_message_bytes = 512},
-    });
+    ConnectOptions over_opts;
+    over_opts.url = server.Url("/oversize");
+    over_opts.limits.max_message_bytes = 512;
+    auto over_open = co_await websocket::ConnectAsync(std::move(over_opts));
     CHECK(over_open.Succeeded());
     if (over_open.Succeeded()) {
       WebSocket ws = std::move(over_open).Value();
@@ -560,34 +577,82 @@ int main() {
     }
   });
 
-  // 3. ReconnectingWebSocket: abrupt drop recovery + prepare_connect token refresh.
-  server.reconnect_hits = 0;
+  // Receive backpressure pause/resume and Abort wakeup.
   RunInTestRuntime([&]() -> Task<void> {
-    auto session = websocket::CreateSession(
-        {.url = server.Url("/drop-once")},
-        {
-            .backoff = {.initial_delay = 20ms, .max_delay = 50ms, .jitter_ratio = 0.0},
-            .pause_in_background = false,
-        });
+    ConnectOptions burst_opts;
+    burst_opts.url = server.Url("/burst");
+    burst_opts.limits.receive_queue_bytes = 256;
+    burst_opts.limits.receive_queue_messages = 4;
+    auto opened = co_await websocket::ConnectAsync(std::move(burst_opts));
+    CHECK(opened.Succeeded());
+    if (!opened.Succeeded()) co_return;
 
-    auto e1 = co_await session.NextEventAsync();
-    CHECK(e1.Succeeded() && std::holds_alternative<ConnectedEvent>(e1.Value()));
-    auto e2 = co_await session.NextEventAsync();
-    CHECK(e2.Succeeded() && std::get<Message>(e2.Value()).TextView() == "before-drop");
-    auto e3 = co_await session.NextEventAsync();
-    CHECK(e3.Succeeded() && std::holds_alternative<DisconnectedEvent>(e3.Value()));
-    CHECK(std::get<DisconnectedEvent>(e3.Value()).will_reconnect);
-    auto e4 = co_await session.NextEventAsync();
-    CHECK(e4.Succeeded() && std::holds_alternative<ReconnectingEvent>(e4.Value()));
-    auto e5 = co_await session.NextEventAsync();
-    CHECK(e5.Succeeded() && std::holds_alternative<ConnectedEvent>(e5.Value()));
-    CHECK(std::get<ConnectedEvent>(e5.Value()).attempt == 1);
-    auto e6 = co_await session.NextEventAsync();
-    CHECK(e6.Succeeded() && std::get<Message>(e6.Value()).TextView() == "after-reconnect");
-    co_await session.CloseAsync();
+    WebSocket ws = std::move(opened).Value();
+    co_await Delay(60ms);
+    for (int i = 0; i < 12; ++i) {
+      auto ev = co_await ws.ReceiveAsync();
+      CHECK(ev.Succeeded());
+      CHECK(std::holds_alternative<Message>(ev.Value()));
+      CHECK(std::get<Message>(ev.Value()).TextView() == "burst-" + std::to_string(i));
+    }
+    auto end = co_await ws.ReceiveAsync();
+    CHECK(end.Succeeded() && std::holds_alternative<CloseInfo>(end.Value()));
+
+    ConnectOptions silent_opts;
+    silent_opts.url = server.Url("/silent");
+    auto silent = co_await websocket::ConnectAsync(std::move(silent_opts));
+    CHECK(silent.Succeeded());
+    if (silent.Succeeded()) {
+      auto shared_ws = std::make_shared<WebSocket>(std::move(silent).Value());
+      auto tasks = UseApplicationTaskScope();
+      tasks.Launch([shared_ws]() -> Task<void> {
+        co_await Delay(40ms);
+        shared_ws->Abort();
+      });
+      auto rx = co_await shared_ws->ReceiveAsync();
+      CHECK(!rx.Succeeded());
+      CHECK(rx.Error().code == WebSocketErrorCode::Closed);
+    }
   });
 
-  // 4. ReconnectingWebSocket: prepare_connect refreshes auth token after 401.
+  // ReconnectingWebSocket: drop recovery + TriggerReconnect skipping long backoff.
+  server.reconnect_hits = 0;
+  RunInTestRuntime([&]() -> Task<void> {
+    auto session = std::make_shared<ReconnectingWebSocket>(websocket::CreateSession(
+        {.url = server.Url("/drop-once")},
+        {
+            .backoff = {.initial_delay = 10s, .max_delay = 10s, .jitter_ratio = 0.0},
+            .pause_in_background = false,
+        }));
+
+    auto e1 = co_await session->NextEventAsync();
+    CHECK(e1.Succeeded() && std::holds_alternative<ConnectedEvent>(e1.Value()));
+    auto e2 = co_await session->NextEventAsync();
+    CHECK(e2.Succeeded() && std::get<Message>(e2.Value()).TextView() == "before-drop");
+    auto e3 = co_await session->NextEventAsync();
+    CHECK(e3.Succeeded() && std::holds_alternative<DisconnectedEvent>(e3.Value()));
+    CHECK(std::get<DisconnectedEvent>(e3.Value()).will_reconnect);
+    auto e4 = co_await session->NextEventAsync();
+    CHECK(e4.Succeeded() && std::holds_alternative<ReconnectingEvent>(e4.Value()));
+
+    auto tasks = UseApplicationTaskScope();
+    tasks.Launch([session]() -> Task<void> {
+      co_await Delay(30ms);
+      session->TriggerReconnect();
+    });
+
+    const auto start = std::chrono::steady_clock::now();
+    auto e5 = co_await session->NextEventAsync();
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    CHECK(elapsed < 2s);
+    CHECK(e5.Succeeded() && std::holds_alternative<ConnectedEvent>(e5.Value()));
+    CHECK(std::get<ConnectedEvent>(e5.Value()).attempt == 1);
+    auto e6 = co_await session->NextEventAsync();
+    CHECK(e6.Succeeded() && std::get<Message>(e6.Value()).TextView() == "after-reconnect");
+    co_await session->CloseAsync();
+  });
+
+  // ReconnectingWebSocket: prepare_connect token refresh after 401.
   RunInTestRuntime([&]() -> Task<void> {
     ReconnectPolicy policy;
     policy.backoff = {.initial_delay = 20ms, .max_delay = 50ms, .jitter_ratio = 0.0};
@@ -610,7 +675,7 @@ int main() {
     co_await session.CloseAsync();
   });
 
-  // 5. ReconnectingWebSocket: ApplicationHeartbeat swallows pong and reconnects on timeout.
+  // ReconnectingWebSocket: ApplicationHeartbeat pong swallow and timeout recovery.
   server.reconnect_hits = 0;
   server.app_pings_seen = 0;
   RunInTestRuntime([&]() -> Task<void> {
@@ -628,12 +693,10 @@ int main() {
     auto e1 = co_await session.NextEventAsync();
     CHECK(e1.Succeeded() && std::holds_alternative<ConnectedEvent>(e1.Value()));
 
-    // First ping gets APP_PONG (swallowed!), followed by "after-first-pong".
     auto e2 = co_await session.NextEventAsync();
     CHECK(e2.Succeeded() && std::holds_alternative<Message>(e2.Value()));
     CHECK(std::get<Message>(e2.Value()).TextView() == "after-first-pong");
 
-    // Second ping gets no pong -> Timeout disconnect -> reconnect -> "hb-recovered".
     auto e3 = co_await session.NextEventAsync();
     CHECK(e3.Succeeded() && std::holds_alternative<DisconnectedEvent>(e3.Value()));
     const auto& disc = std::get<DisconnectedEvent>(e3.Value());

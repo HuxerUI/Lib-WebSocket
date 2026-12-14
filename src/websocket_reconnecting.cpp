@@ -498,15 +498,14 @@ Task<void> ReconnectingSessionState::CloseAsync(std::uint16_t code, std::string 
     wake->Complete();
   }
   if (conn) {
-    (void)co_await conn->CloseAsync(code, std::move(reason), std::chrono::seconds(5));
+    const auto closed = co_await conn->CloseAsync(code, std::move(reason), std::chrono::seconds(5));
+    if (!closed.Succeeded()) {
+      conn->Abort();
+    }
   }
 }
 
 } // namespace detail
-
-// -----------------------------------------------------------------------------
-// ReconnectingWebSocket public handle
-// -----------------------------------------------------------------------------
 
 ReconnectingWebSocket::ReconnectingWebSocket(std::shared_ptr<detail::ReconnectingSessionState> state) noexcept
     : state_(std::move(state)) {}

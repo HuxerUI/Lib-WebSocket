@@ -5,10 +5,13 @@ plugins {
 dependencies {
     if (rootProject.findProject(":HuxerUI") != null) {
         compileOnly project(":HuxerUI")
+        testImplementation project(":HuxerUI")
     } else {
         def sdkHome = providers.environmentVariable("HUXERUI_HOME").get()
         compileOnly files("${sdkHome}/share/huxerui/platform/android/HuxerUI.aar")
+        testImplementation files("${sdkHome}/share/huxerui/platform/android/HuxerUI.aar")
     }
+    testImplementation "junit:junit:4.13.2"
 }
 
 android {

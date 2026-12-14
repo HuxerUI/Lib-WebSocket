@@ -98,7 +98,7 @@ elseif (EMSCRIPTEN)
 endif ()
 
 option(HUXERUI_WEBSOCKET_BUILD_TESTS "Build Lib-WebSocket tests" OFF)
-if (HUXERUI_WEBSOCKET_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)
+if (HUXERUI_WEBSOCKET_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
 endif ()

@@ -630,8 +630,6 @@ private:
 - (void)URLSession:(NSURLSession*)session
           webSocketTask:(NSURLSessionWebSocketTask*)webSocketTask
     didOpenWithProtocol:(NSString*)protocol {
-  (void)session;
-  (void)webSocketTask;
   if (auto owner = _owner.lock()) {
     owner->HandleDidOpen(protocol);
   }
@@ -641,16 +639,12 @@ private:
        webSocketTask:(NSURLSessionWebSocketTask*)webSocketTask
     didCloseWithCode:(NSURLSessionWebSocketCloseCode)closeCode
               reason:(NSData*)reason {
-  (void)session;
-  (void)webSocketTask;
   if (auto owner = _owner.lock()) {
     owner->HandleDidClose(closeCode, reason);
   }
 }
 
 - (void)URLSession:(NSURLSession*)session task:(NSURLSessionTask*)task didCompleteWithError:(NSError*)error {
-  (void)session;
-  (void)task;
   if (auto owner = _owner.lock()) {
     owner->HandleDidCompleteWithError(error);
   }
