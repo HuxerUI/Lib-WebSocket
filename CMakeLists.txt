@@ -11,9 +11,6 @@ endif ()
 project(lib_web_socket VERSION 0.1.0 LANGUAGES NONE)
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/HuxerUIProject.cmake")
-if (HUXERUI_PROJECT_PLAN_ONLY)
-    return()
-endif ()
 
 set(LIBRARY_SOURCE_FILES
         "${CMAKE_CURRENT_SOURCE_DIR}/src/rfc6455.cpp"
@@ -54,22 +51,21 @@ endif ()
 huxerui_add_library(huxerui_websocket
         SOURCES
             ${LIBRARY_SOURCE_FILES}
-        RESOURCES
-            resources
-        RESOURCE_NAMESPACE
-            huxerui_websocket
+        PUBLIC_INCLUDES
+            "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+            "$<INSTALL_INTERFACE:include>"
 )
 
 add_library(HuxerUI::WebSocket ALIAS huxerui_websocket)
 
+huxerui_add_resources(huxerui_websocket
+        ROOT resources
+        NAMESPACE huxerui_websocket
+)
+
 if (HUXERUI_LIBRARY_GRAPH_ONLY)
     return()
 endif ()
-
-target_include_directories(huxerui_websocket PUBLIC
-        "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
-        "$<INSTALL_INTERFACE:include>"
-)
 
 if (WIN32)
     target_compile_definitions(huxerui_websocket PRIVATE NOMINMAX)
