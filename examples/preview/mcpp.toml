@@ -9,7 +9,7 @@ name = "Lib-WebSocket Preview"
 id   = "org.huxerui.lib.websocket.preview"
 
 [dependencies]
-huxerui.huxerui = "0.7.0"
+huxerui.huxerui = "0.9.0"
 Lib-WebSocket = { path = "../.." }
 
 # `app` is a program on the desktop and the Web and the application's shared library on Android.
