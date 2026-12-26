@@ -30,9 +30,8 @@ path = "modules/websocket.cppm"
 
 [build]
 # huxerui.rules selects the sources and transforms composables.
-sources              = []
-include_dirs         = ["include"]
-private_include_dirs = ["src"]
+sources      = []
+include_dirs = ["include"]
 
 [target.windows.build]
 sources = ["platform/windows/src/websocket_windows.cpp"]
