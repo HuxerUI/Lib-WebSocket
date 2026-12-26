@@ -5,7 +5,7 @@ module;
 #include <typeinfo>
 #include <huxerui/websocket.h>
 
-export module WebSocket;
+export module huxerui.websocket;
 
 export import huxerui;
 
